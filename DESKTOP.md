@@ -4,6 +4,40 @@ A native, local PySide6 application around the bundled Instaloader 4.16 engine.
 The original `instaloader/` source, CLI, MIT license and attribution are preserved.
 No web server, hosted service, telemetry, Docker or external database is used.
 
+## Minimal dashboard preview
+
+The `feature/minimal-dashboard` branch implements the revised Figma dashboard.
+Its standalone Windows build is `dist\minimal-dashboard\IG-Bulk-Downloader.exe`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -OutputDirectory dist\minimal-dashboard
+.\dist\minimal-dashboard\IG-Bulk-Downloader.exe --smoke-test build\qa-dashboard-packaged
+```
+
+The dashboard places profile entry, destination and totals in a left column,
+with the queue and icon controls on the right. The scrolling activity log is
+replaced by concise queue states and a per-profile throttle bar. The teal row
+fill marks the selected profile, including when focus moves to the controls.
+Button tooltips and accessible names describe all six icon actions. Pause becomes
+Resume while paused. Theme/accent controls remain available on the other tabs.
+
+The throttle uses recent media body bytes from the existing HTTP diagnostics in
+both pipelines, excluding metadata traffic. Its fill is logarithmic (full scale
+8 MiB/s) and smoothed, with a five-pixel forward/three-pixel backward pulse at the
+leading edge. Scanning has a small activity pulse at the left; manual pause,
+pacing and cooldown states stop the pulse and show zero speed. It is not a file
+completion percentage. Finished/queued profiles have no active throttle. The
+separate profiles-finished bar retains its original meaning. No extra discovery
+requests are made, and download options, saved sessions, pacing, pipeline/worker
+settings, paths and queue/history formats remain unchanged.
+
+The shared palette is navy/coral/teal, with a light-mode counterpart. A saved
+default purple accent upgrades to coral; custom accents are retained. Other tabs
+retain their controls and layouts. Source and packaged smoke tests render 20
+views, including selected/active/paused dashboard examples in both themes, with
+network access blocked. Offline engine comparisons continue to verify identical
+download bytes and flat folders; they do not exercise live Instagram endpoints.
+
 ## Run
 
 From PowerShell in `W:\ig-downloader` (Python 3.12 x64 used for this build):

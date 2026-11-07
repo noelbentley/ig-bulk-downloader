@@ -2,13 +2,13 @@ from dataclasses import asdict
 from pathlib import Path
 from functools import wraps
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QFileDialog, QFormLayout,
-    QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLayout, QLineEdit,
+    QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLayout, QLineEdit,
     QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QTabWidget,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 import instaloader
@@ -20,7 +20,8 @@ from desktop.services.performance import diagnostic_report
 from desktop.services.pipeline import PipelineConfig
 from desktop.storage.local import atomic_json
 from desktop.storage.sessions import SessionStore
-from desktop.ui.theme import stylesheet
+from desktop.ui.theme import DEFAULT_ACCENT, palette, stylesheet
+from desktop.ui.dashboard import QueueDelegate, Throttle, action_icon, activity_text
 from desktop.ui.authentication import AuthenticationDialog
 from desktop.workers.tasks import AccountWorker
 
@@ -86,6 +87,12 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._initializing = True
         self.store = store
+        # Upgrade the former default accent while preserving user-chosen colors.
+        if store.settings["accent"].lower() == "#7c6ff0":
+            store.settings["accent"] = DEFAULT_ACCENT
+        self.colors = palette(store.settings["theme"], store.settings["accent"])
+        self.throttle = Throttle()
+        self.throttle_job_id = None
         self.sessions = SessionStore(store.root)
         self.manager = QueueManager(store, self.sessions, parent=self)
         self.account_worker = None
@@ -93,13 +100,13 @@ class MainWindow(QMainWindow):
         self.pending_login_request = None
         self.closing = False
         self.setWindowTitle("IG Bulk Downloader")
-        self.resize(1180, 860)
-        self.setMinimumSize(920, 700)
+        self.resize(1240, 820)
+        self.setMinimumSize(1180, 760)
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(28, 22, 28, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(50, 30, 50, 16)
+        layout.setSpacing(20)
         title_row = QHBoxLayout()
         title = QLabel("IG Bulk Downloader")
         title.setObjectName("title")
@@ -110,15 +117,16 @@ class MainWindow(QMainWindow):
         self.theme.setCurrentText(store.settings["theme"])
         self.theme.currentTextChanged.connect(self.apply_theme)
         title_row.addWidget(self.theme)
-        title_row.addWidget(button("Accent", self.choose_accent))
+        self.accent_button = button("Accent", self.choose_accent)
+        title_row.addWidget(self.accent_button)
+        self.theme.hide()
+        self.accent_button.hide()
         layout.addLayout(title_row)
-        subtitle = QLabel("Your Instagram archive, on your computer.  •  Powered by Instaloader " + instaloader.__version__)
-        subtitle.setObjectName("subtitle")
-        layout.addWidget(subtitle)
         self.auth_status = QLabel("Public Mode — No Login")
         self.auth_status.setObjectName("muted")
         layout.addWidget(self.auth_status)
         self.tabs = QTabWidget()
+        self.tabs.currentChanged.connect(self.show_appearance_controls)
         layout.addWidget(self.tabs)
         self._dashboard()
         self._options()
@@ -135,6 +143,9 @@ class MainWindow(QMainWindow):
         self.diagnostics_timer = QTimer(self)
         self.diagnostics_timer.setInterval(1000)
         self.diagnostics_timer.timeout.connect(self.update_safety_status)
+        self.throttle_timer = QTimer(self)
+        self.throttle_timer.setInterval(40)
+        self.throttle_timer.timeout.connect(self.animate_throttle)
         self.refresh_accounts("")  # Saved sessions are listed, never activated at startup.
         self._initializing = False
         self.apply_theme()
@@ -145,59 +156,116 @@ class MainWindow(QMainWindow):
     def _dashboard(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setSpacing(12)
-        entry = QHBoxLayout()
+        layout.setContentsMargins(0, 14, 0, 0)
+        layout.setSpacing(0)
+        columns = QHBoxLayout()
+        columns.setSpacing(15)
+        sidebar = QFrame()
+        sidebar.setObjectName("dashboardOutline")
+        sidebar.setFixedWidth(402)
+        sidebar.setFixedHeight(511)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(10, 10, 10, 10)
+        side.setSpacing(20)
+        entry_card = QFrame()
+        entry_card.setObjectName("dashboardCard")
+        entry = QVBoxLayout(entry_card)
+        entry.setContentsMargins(10, 10, 10, 10)
+        entry.setSpacing(12)
         self.profile = QLineEdit()
         self.profile.setPlaceholderText("Instagram username or profile URL")
         self.profile.setAccessibleName("Instagram profile")
         self.profile.returnPressed.connect(self.add_profile)
+        self.profile.setFixedHeight(36)
+        self.profile.setMaximumWidth(311)
         entry.addWidget(self.profile)
-        entry.addWidget(button("Add to Queue", self.add_profile))
-        self.start = button("Start Downloads", self.start_downloads, True)
-        entry.addWidget(self.start)
-        layout.addLayout(entry)
-        destination = QHBoxLayout()
+        add = button("Add to Queue", self.add_profile)
+        add.setObjectName("coral")
+        add.setFixedHeight(36)
+        entry.addWidget(add, 0, Qt.AlignmentFlag.AlignLeft)
+        side.addWidget(entry_card)
+        destination_card = QFrame()
+        destination_card.setObjectName("dashboardCard")
+        destination = QVBoxLayout(destination_card)
+        destination.setContentsMargins(10, 10, 10, 10)
+        destination.setSpacing(12)
         destination.addWidget(QLabel("Save to"))
         self.destination = QLineEdit(self.store.settings["destination"])
         self.destination.setAccessibleName("Download destination")
         self.destination.editingFinished.connect(self.save_preferences)
+        self.destination.setFixedHeight(36)
         destination.addWidget(self.destination)
-        destination.addWidget(button("Browse…", self.choose_destination))
-        layout.addLayout(destination)
-        hint = QLabel("New downloads: destination / username / media files. Existing queue entries keep their original archive folders.")
+        browse = button("Browse…", self.choose_destination)
+        browse.setObjectName("coral")
+        browse.setFixedHeight(36)
+        destination.addWidget(browse, 0, Qt.AlignmentFlag.AlignLeft)
+        side.addWidget(destination_card)
+        hint = QLabel("New downloads: destination / username / media files.\nExisting queue entries keep their original archive folders.")
         hint.setObjectName("muted")
-        layout.addWidget(hint)
-        metrics = QHBoxLayout()
+        hint.setWordWrap(True)
+        side.addWidget(hint)
+        metrics_card = QFrame()
+        metrics_card.setObjectName("dashboardCard")
+        metrics = QVBoxLayout(metrics_card)
+        metrics.setContentsMargins(8, 12, 8, 12)
+        metrics.setSpacing(10)
         self.counts = QLabel()
         self.counts.setObjectName("metric")
         metrics.addWidget(self.counts)
         self.file_count = QLabel()
         self.file_count.setObjectName("metric")
         metrics.addWidget(self.file_count)
-        layout.addLayout(metrics)
-        self.progress = QProgressBar()
-        layout.addWidget(self.progress)
-        self.queue_table = table(["Profile", "Status", "Items checked", "New media files", "Current activity / details"])
-        self.queue_table.setMinimumHeight(160)
-        layout.addWidget(self.queue_table, 2)
+        side.addWidget(metrics_card)
+        side.addStretch()
+        columns.addWidget(sidebar)
+        queue_panel = QFrame()
+        queue_panel.setObjectName("dashboardOutline")
+        queue_panel.setFixedHeight(511)
+        queue_layout = QVBoxLayout(queue_panel)
+        queue_layout.setContentsMargins(8, 8, 8, 8)
+        queue_layout.setSpacing(15)
+        self.queue_table = table(["Profile", "Status", "Downloaded", "Current activity / details", "Progress"])
+        self.queue_table.setObjectName("downloadQueue")
+        self.queue_table.horizontalHeaderItem(4).setToolTip("Live download activity; this bar shows speed, not completion percentage.")
+        self.queue_table.setMinimumHeight(400)
+        self.queue_table.horizontalHeader().setMinimumSectionSize(70)
+        self.queue_table.horizontalHeader().setStretchLastSection(False)
+        for col in (0, 3):
+            self.queue_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
+        for col, width in ((1, 83), (2, 105), (4, 95)):
+            self.queue_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            self.queue_table.setColumnWidth(col, width)
+        self.queue_table.verticalHeader().setDefaultSectionSize(60)
+        self.queue_table.setItemDelegate(QueueDelegate(self))
+        queue_layout.addWidget(self.queue_table, 1)
         controls = QHBoxLayout()
-        self.pause = button("Pause", self.manager.pause)
-        controls.addWidget(self.pause)
-        controls.addWidget(button("Cancel selected", self.cancel_selected))
-        controls.addWidget(button("Retry selected", self.retry_selected))
-        controls.addWidget(button("Open folder", self.open_selected))
-        controls.addStretch()
-        controls.addWidget(button("Clear finished", self.clear_finished))
-        layout.addLayout(controls)
-        self.current_activity = QLabel("Ready to download")
-        self.current_activity.setWordWrap(True)
-        layout.addWidget(self.current_activity)
-        self.log = QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumBlockCount(300)
-        self.log.setMaximumHeight(105)
-        self.log.setPlaceholderText("Download activity appears here. No network requests are made until you start.")
-        layout.addWidget(self.log, 1)
+        controls.setSpacing(18)
+        self.action_buttons = []
+        for name, label, callback in (("play", "Start Downloads", self.start_downloads),
+                                      ("pause", "Pause", self.manager.pause),
+                                      ("cancel", "Cancel selected", self.cancel_selected),
+                                      ("retry", "Retry selected", self.retry_selected),
+                                      ("folder", "Open folder", self.open_selected),
+                                      ("clear", "Clear finished", self.clear_finished)):
+            control = button("", callback, name == "play")
+            control.setProperty("iconOnly", True)
+            control.setToolTip(label)
+            control.setAccessibleName(label)
+            control.setFixedSize(36, 36)
+            control.setIconSize(QSize(20, 20))
+            self.action_buttons.append((control, name))
+            controls.addWidget(control)
+        self.start = self.action_buttons[0][0]
+        self.pause = self.action_buttons[1][0]
+        self.progress = QProgressBar()
+        self.progress.setObjectName("profileProgress")
+        self.progress.setMinimumWidth(120)
+        self.progress.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        controls.addWidget(self.progress, 1)
+        queue_layout.addLayout(controls)
+        columns.addWidget(queue_panel, 1)
+        layout.addLayout(columns)
+        layout.addStretch(1)
         self.tabs.addTab(page, "Dashboard && Queue")
 
     def _options(self):
@@ -426,6 +494,22 @@ class MainWindow(QMainWindow):
     @timed_gui
     def update_performance(self, data):
         self.live_performance.setText(f"{data['active_transfers']} active transfers · {data['files_per_minute']:.1f} files/min")
+        job = self.manager.current
+        working = bool(job and job.status == "Downloading" and not self.manager.paused)
+        self.throttle.observe(data, working)
+
+    def animate_throttle(self):
+        if self.manager.current is None:
+            self.throttle_timer.stop()
+            return
+        self.throttle_ticks = (getattr(self, "throttle_ticks", 0) + 1) % 6
+        if self.throttle_ticks == 0 and self.manager.statistics:
+            self.update_performance(self.manager.statistics.snapshot())
+        self.throttle.step()
+        row = next((i for i, job in enumerate(self.manager.jobs) if job is self.manager.current), None)
+        if row is not None:
+            index = self.queue_table.model().index(row, 4)
+            self.queue_table.viewport().update(self.queue_table.visualRect(index))
 
     def finish_performance(self, data):
         self.last_performance.setText(summary_text(data))
@@ -496,8 +580,16 @@ class MainWindow(QMainWindow):
         self.store.save_settings()
 
     def apply_theme(self, *_):
+        self.colors = palette(self.theme.currentText(), self.store.settings["accent"])
         self.setStyleSheet(stylesheet(self.theme.currentText(), self.store.settings["accent"]))
+        for control, name in self.action_buttons:
+            control.setIcon(action_icon(name, "#ffffff" if control is self.start else self.colors["text"], self.colors["muted"]))
+        self.queue_table.viewport().update()
         self.save_preferences()
+
+    def show_appearance_controls(self, index):
+        self.theme.setVisible(index != 0)
+        self.accent_button.setVisible(index != 0)
 
     def choose_accent(self):
         color = QColorDialog.getColor(QColor(self.store.settings["accent"]), self, "Choose accent colour")
@@ -574,11 +666,40 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, max(1, len(jobs)))
         self.progress.setValue(terminal)
         self.progress.setFormat(f"{terminal} / {len(jobs)} profiles finished")
-        fill_table(self.queue_table, [("@" + j.username, j.status, j.items, j.files, j.detail) for j in jobs])
+        selected = self.queue_table.item(self.queue_table.currentRow(), 0)
+        selected_id = selected.data(Qt.ItemDataRole.UserRole) if selected else None
+        states = {"Downloading": "Started", "Completed": "Finished"}
+        fill_table(self.queue_table, [("@" + j.username, states.get(j.status, j.status), j.files, activity_text(j), "") for j in jobs])
+        for row, job in enumerate(jobs):
+            self.queue_table.item(row, 0).setData(Qt.ItemDataRole.UserRole, job.id)
+            self.queue_table.item(row, 2).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.queue_table.item(row, 4).setData(Qt.ItemDataRole.AccessibleTextRole,
+                "Download activity" if job is self.manager.current else "")
+        if selected_id:
+            row = next((i for i, job in enumerate(jobs) if job.id == selected_id), None)
+            if row is None:
+                self.queue_table.clearSelection()
+                self.queue_table.setCurrentItem(None)
+            else:
+                self.queue_table.selectRow(row)
         busy = self.manager.running or self.manager.worker is not None
         self.start.setEnabled(not busy and self.account_worker is None)
         self.pause.setEnabled(busy)
-        self.pause.setText("Resume" if self.manager.paused else "Pause")
+        pause_label = "Resume" if self.manager.paused else "Pause"
+        self.pause.setToolTip(pause_label)
+        self.pause.setAccessibleName(pause_label)
+        self.pause.setIcon(action_icon("play" if self.manager.paused else "pause", self.colors["text"], self.colors["muted"]))
+        current_id = self.manager.current.id if self.manager.current else None
+        if current_id != self.throttle_job_id:
+            self.throttle.reset()
+            self.throttle_job_id = current_id
+        if self.manager.current and self.manager.statistics:
+            self.update_performance(self.manager.statistics.snapshot())
+            if not self.throttle_timer.isActive():
+                self.throttle_timer.start()
+        elif not self.manager.current:
+            self.throttle_timer.stop()
+            self.throttle.reset()
         self.pacing_group.setEnabled(not busy)
         self.optimized_group.setEnabled(not busy)
         self.performance_profile.setEnabled(not busy)
@@ -614,8 +735,9 @@ class MainWindow(QMainWindow):
 
     @timed_gui
     def log_activity(self, message):
-        self.current_activity.setText(message[-220:])
-        self.log.appendPlainText(message)
+        # Activity is presented as a concise per-profile state in the queue.
+        # QueueManager retains detailed errors and pause countdowns in job.detail.
+        self.queue_table.viewport().update()
 
     def on_idle(self):
         self.use_session.setChecked(False)

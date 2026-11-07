@@ -13,6 +13,52 @@ from desktop.storage.local import LocalStore
 from desktop.ui.window import MainWindow
 from desktop.ui.authentication import AuthenticationDialog
 from desktop.services.performance import RunStatistics
+from desktop.models import Job
+
+
+def dashboard_states(window, output, theme, app):
+    """Render queue selection, in-flight activity and pause without starting a job."""
+    manager = window.manager
+    jobs = list(manager.jobs)
+    original = [(job.status, job.detail, job.files) for job in jobs]
+    selected = window.queue_table.currentRow()
+    try:
+        manager.jobs.extend([Job("finished", window.destination.text()),
+                             Job("selected", window.destination.text())])
+        manager.current = manager.jobs[1]
+        manager.current.status = "Downloading"
+        manager.current.detail = "Downloading media"
+        for job in manager.jobs[2:]:
+            job.status, job.files = "Completed", 1284
+        window.refresh()
+        window.queue_table.selectRow(3)
+        window.throttle.observe({"elapsed_seconds": 0}, True)
+        window.throttle.observe({"elapsed_seconds": 1, "http_media_pooled_bytes": 2 * 1024 * 1024}, True)
+        for _ in range(20):
+            window.throttle.step()
+        app.processEvents()
+        assert window.selected_job() is manager.jobs[3]
+        assert window.throttle.fill_width(71) > 0
+        assert window.font().family() == "Inter"
+        if not window.grab().save(str(output / f"{theme.lower()}-dashboard-states.png")):
+            raise OSError("Could not save queue state preview")
+        manager.paused = True
+        manager.current.status = "Paused"
+        window.update_performance(dict(RunStatistics().snapshot(), active_transfers=0))
+        window.refresh()
+        assert window.throttle.fill_width(71) == 0
+        app.processEvents()
+        if not window.grab().save(str(output / f"{theme.lower()}-dashboard-paused.png")):
+            raise OSError("Could not save paused queue preview")
+    finally:
+        manager.current = None
+        manager.paused = False
+        manager.jobs[:] = jobs
+        for job, (status, detail, files) in zip(jobs, original):
+            job.status, job.detail, job.files = status, detail, files
+        window.refresh()
+        if selected >= 0:
+            window.queue_table.selectRow(selected)
 
 
 def run_smoke(output):
@@ -47,6 +93,8 @@ def run_smoke(output):
                         app.processEvents()
                         if not window.grab().save(str(output / f"{theme.lower()}-{name}.png")):
                             raise OSError("Could not save rendered widget preview")
+                        if index == 0:
+                            dashboard_states(window, output, theme, app)
                     dialog = AuthenticationDialog({"username": "example_one", "content": "Stories",
                         "reason": "Instagram requires authentication for Stories. The selected account must already have access.",
                         "required": True}, ["offline_example"], window)
@@ -100,7 +148,9 @@ def run_smoke(output):
                 assert not list((Path(temporary) / "optimized").rglob("*.txt"))
                 assert native["http_requests"] == 7 and optimized["http_requests"] == 5
                 assert optimized["peak_transfers"] == 2
-                result = {"ok": True, "profiles": 2, "views": 16, "network": "disabled", "mode": "public",
+                result = {"ok": True, "profiles": 2, "views": 20, "network": "disabled", "mode": "public",
+                          "dashboard_check": {"icon_buttons": 6, "selected_row": True,
+                                              "active_throttle": True, "paused_throttle": 0},
                           "frozen": bool(getattr(sys, "frozen", False)),
                           "engine_check": {"files": 4, "identical_bytes": True, "native_requests": 7,
                                            "optimized_requests": 5, "peak_workers": 2,

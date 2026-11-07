@@ -5,7 +5,7 @@ LICENSE and AUTHORS.md for its original attribution.
 
 The desktop application uses PySide6 and dynamically loaded Qt libraries. Qt for
 Python is offered under LGPLv3/GPLv3 or commercial terms; the modules used here
-are Qt Core, Gui and Widgets. See https://doc.qt.io/qtforpython-6/licenses.html and
+are Qt Core, Gui, Widgets and Svg. See https://doc.qt.io/qtforpython-6/licenses.html and
 https://code.qt.io/pyside/pyside-setup.git/ for licenses and corresponding source.
 Qt source is available at https://code.qt.io/qt/qtbase.git/ . No Qt changes are
 made. You may replace/rebuild these libraries by running this application's
@@ -20,3 +20,7 @@ These notices do not replace individual dependency licenses.
 The reproducible source build instructions are in DESKTOP.md. Dependency versions
 are recorded in requirements-desktop-lock.txt. No credentials, sessions, history
 or downloaded media are included in the executable.
+
+The dashboard uses Material Design icons (Apache-2.0) and Lucide icons (ISC),
+exported from the approved Figma file. Their source mapping and license texts are
+included in desktop/ui/assets and bundled at that path in the executable.

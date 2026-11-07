@@ -1,12 +1,24 @@
 import re
 
 
-def stylesheet(theme="Dark", accent="#7c6ff0"):
+DEFAULT_ACCENT = "#cf495b"
+
+
+def palette(theme="Dark", accent=DEFAULT_ACCENT):
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
-        accent = "#7c6ff0"
-    dark = theme == "Dark"
-    bg, panel, text, muted, border = (("#15171c", "#1e2129", "#eef0f6", "#a2a9ba", "#343947") if dark else
-                                      ("#f3f4f8", "#ffffff", "#202431", "#616b7e", "#d9deea"))
+        accent = DEFAULT_ACCENT
+    colors = (dict(bg="#14222d", panel="#343947", inset="#1e2129", text="#eef0f6",
+                   muted="#a2a9ba", border="#343947", outline="#eef0f6", input="#699793",
+                   selection="#699793", track="#d9d9d9") if theme == "Dark" else
+              dict(bg="#f0f5f6", panel="#e0e8eb", inset="#ffffff", text="#202f3a",
+                   muted="#526873", border="#c2d0d5", outline="#7c919c", input="#c4ddda",
+                   selection="#699793", track="#c4cdd2"))
+    return dict(colors, accent=accent)
+
+
+def stylesheet(theme="Dark", accent=DEFAULT_ACCENT):
+    c = palette(theme, accent)
+    bg, panel, text, muted, border = (c[k] for k in ("bg", "panel", "text", "muted", "border"))
     return f"""
         QWidget {{ color: {text}; font-family: Inter, 'Segoe UI'; font-size: 13px; }}
         QMainWindow, QDialog {{ background: {bg}; }}
@@ -14,25 +26,41 @@ def stylesheet(theme="Dark", accent="#7c6ff0"):
         QSpinBox:disabled {{ color: {muted}; }}
         QLabel#title {{ font-size: 28px; font-weight: 700; }}
         QLabel#subtitle, QLabel#muted {{ color: {muted}; }}
-        QLabel#metric {{ font-size: 18px; font-weight: 600; padding: 14px;
-                          background: {panel}; border: 1px solid {border}; border-radius: 10px; }}
+        QLabel#metric {{ font-size: 16px; font-weight: 600; padding: 14px 20px;
+                          background: {c['inset']}; border: 1px solid {border}; border-radius: 10px; }}
         QGroupBox {{ background: {panel}; border: 1px solid {border}; border-radius: 10px;
                      margin-top: 15px; padding: 18px 12px 12px; font-weight: 600; }}
         QGroupBox::title {{ subcontrol-origin: margin; left: 14px; padding: 0 6px; }}
-        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTableWidget {{ background: {panel};
-            border: 1px solid {border}; border-radius: 6px; padding: 8px; selection-background-color: {accent}; }}
-        QPushButton {{ background: {panel}; border: 1px solid {border}; border-radius: 6px; padding: 9px 15px; }}
-        QPushButton:hover {{ border-color: {accent}; }}
-        QPushButton#primary {{ background: {accent}; color: white; border-color: {accent}; font-weight: 600; }}
-        QPushButton:disabled {{ color: {muted}; background: {bg}; }}
+        QLineEdit, QComboBox, QSpinBox {{ background: {c['input']}; color: {text};
+            border: 1px solid {border}; border-radius: 6px; padding: 8px;
+            selection-background-color: {c['accent']}; selection-color: white; }}
+        QLineEdit {{ placeholder-text-color: {text}; }}
+        QComboBox QAbstractItemView {{ background: {panel}; color: {text};
+            selection-background-color: {c['selection']}; selection-color: white; }}
+        QPlainTextEdit, QTableWidget {{ background: {panel}; border: 1px solid {border};
+            border-radius: 6px; padding: 8px; selection-background-color: {c['selection']}; selection-color: white; }}
+        QPushButton {{ background: {c['inset']}; border: 1px solid {border}; border-radius: 6px; padding: 9px 15px; }}
+        QPushButton:hover {{ border-color: {c['accent']}; }}
+        QPushButton#primary, QPushButton#coral {{ background: {c['accent']}; color: white;
+            border-color: {c['accent']}; }}
+        QPushButton#primary {{ font-weight: 600; border-color: {c['outline']}; }}
+        QPushButton:disabled {{ color: {muted}; background: {bg}; border-color: {border}; }}
+        QPushButton[iconOnly="true"] {{ padding: 0; }}
         QTabWidget::pane {{ border: 0; }}
         QTabBar::tab {{ padding: 12px 22px; color: {muted}; border-bottom: 2px solid transparent; }}
-        QTabBar::tab:selected {{ color: {text}; border-bottom: 2px solid {accent}; }}
+        QTabBar::tab:selected {{ color: {text}; border-bottom: 2px solid {c['accent']}; }}
         QHeaderView::section {{ background: {panel}; color: {muted}; border: 0;
-                                border-bottom: 1px solid {border}; padding: 10px; }}
+                                padding: 10px 5px; }}
         QTableWidget {{ gridline-color: {border}; }}
-        QProgressBar {{ border: 1px solid {border}; background: {panel}; border-radius: 4px; height: 12px; text-align: center; }}
-        QProgressBar::chunk {{ background: {accent}; border-radius: 3px; }}
+        QTableWidget::item:selected {{ background: {c['selection']}; color: white; }}
+        QTableWidget#downloadQueue {{ border: 0; border-radius: 8px; padding: 8px; outline: 0; }}
+        QTableWidget#downloadQueue::item {{ border: 0; padding: 0; background: transparent; }}
+        QTableWidget#downloadQueue::item:selected {{ background: transparent; }}
+        QFrame#dashboardOutline {{ border: 1px solid {c['outline']}; border-radius: 8px; }}
+        QFrame#dashboardCard {{ background: {panel}; border: 0; border-radius: 8px; }}
+        QProgressBar {{ border: 0; background: {panel}; border-radius: 4px; height: 16px; text-align: center; }}
+        QProgressBar::chunk {{ background: {c['accent']}; border-radius: 3px; }}
+        QProgressBar#profileProgress {{ min-height: 24px; max-height: 24px; }}
         QCheckBox {{ padding: 5px; }}
-        QStatusBar {{ color: {muted}; }}
+        QStatusBar {{ color: {c['accent']}; background: {bg}; }}
     """

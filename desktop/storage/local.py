@@ -43,7 +43,7 @@ class LocalStore:
         self.root = Path(root) if root else data_directory()
         self.root.mkdir(parents=True, exist_ok=True)
         self.warning = ""
-        self.settings = {"destination": default_destination(), "theme": "Dark", "accent": "#7c6ff0",
+        self.settings = {"destination": default_destination(), "theme": "Dark", "accent": "#cf495b",
                          "account": "", "options": DownloadOptions().__dict__,
                          "pacing": asdict(preset_pacing("Balanced")), "custom_pacing": asdict(PacingConfig()),
                          "performance": asdict(PerformanceConfig()), "pipeline": asdict(PipelineConfig()),
