@@ -55,12 +55,14 @@ class Throttle:
         self.working = working
         if previous is None or elapsed < previous[0] or count < previous[1]:
             self.target = 0.0
-        elif elapsed > previous[0]:
+            self.sample = elapsed, count
+        elif elapsed - previous[0] >= 0.2:
             rate = max(0, (count - previous[1]) / (elapsed - previous[0]))
             self.target = min(1.0, math.log1p(rate / (128 * 1024)) / math.log1p(64))
-        self.sample = elapsed, count
+            self.sample = elapsed, count
         if not working:
             self.target = self.level = 0.0
+            self.sample = elapsed, count
 
     def step(self):
         self.level += (self.target - self.level) * 0.16

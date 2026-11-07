@@ -23,6 +23,10 @@ def test_throttle_uses_media_bytes_instead_of_metadata_or_file_counts():
     slow = throttle.target
     throttle.observe(snapshot(2, 128 * 1024 + 8 * 1024 * 1024, files=1000), True)
     assert 0 < slow < throttle.target == 1
+    # Coalesced UI refresh and diagnostics callbacks can arrive microseconds apart.
+    # They must not replace the recent speed with a zero-length/empty sample.
+    throttle.observe(snapshot(2.000001, 128 * 1024 + 8 * 1024 * 1024), True)
+    assert throttle.target == 1
     throttle.observe(snapshot(3, 128 * 1024 + 8 * 1024 * 1024, files=2000), True)
     assert throttle.target == 0
 
