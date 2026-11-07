@@ -1,6 +1,6 @@
 {
-  "validated_at_utc": "2026-11-07T08:09:49Z",
-  "built_source_commit": "aad42ca58cc596acf732b141c207a122bc175ee6",
+  "validated_at_utc": "2026-11-07T08:16:44Z",
+  "built_source_commit": "c2315638181967dae3882dc0931b42d0a278c421",
   "branch": "feature/minimal-dashboard",
   "tests_passed": 199,
   "warnings": 68,
@@ -61,8 +61,8 @@
   },
   "executable": {
     "path": "dist/minimal-dashboard/IG-Bulk-Downloader.exe",
-    "sha256": "AA362726990BDA6D2E6D30AEE7E1494B1E5EACEF49779D4C113B7255AC929869",
-    "bytes": 53900343
+    "sha256": "BEF8A14CE6EAC44591C9526CC54BF5D2974EB3C40A275D9138C5E5AB049864D6",
+    "bytes": 53900763
   },
   "design": "https://www.figma.com/design/18fEdEpQ1B6bpyOZCk8U9n/ig-download?node-id=6-594",
   "download_settings_changed": false,
