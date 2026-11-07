@@ -1,0 +1,70 @@
+{
+  "validated_at_utc": "2026-11-07T08:09:49Z",
+  "built_source_commit": "aad42ca58cc596acf732b141c207a122bc175ee6",
+  "branch": "feature/minimal-dashboard",
+  "tests_passed": 199,
+  "warnings": 68,
+  "warning_origin": "Unchanged native utcfromtimestamp deprecation",
+  "packaged_source_modules_match": [
+    "desktop.ui.dashboard",
+    "desktop.ui.window",
+    "desktop.ui.theme",
+    "desktop.smoke",
+    "desktop.storage.local"
+  ],
+  "packaged_assets_match": true,
+  "source_smoke": {
+    "ok": true,
+    "profiles": 2,
+    "views": 20,
+    "network": "disabled",
+    "mode": "public",
+    "dashboard_check": {
+      "icon_buttons": 6,
+      "selected_row": true,
+      "active_throttle": true,
+      "paused_throttle": 0
+    },
+    "frozen": false,
+    "engine_check": {
+      "files": 4,
+      "identical_bytes": true,
+      "native_requests": 7,
+      "optimized_requests": 5,
+      "peak_workers": 2,
+      "flat_profile_folder": true,
+      "caption_files": 0
+    }
+  },
+  "packaged_smoke": {
+    "ok": true,
+    "profiles": 2,
+    "views": 20,
+    "network": "disabled",
+    "mode": "public",
+    "dashboard_check": {
+      "icon_buttons": 6,
+      "selected_row": true,
+      "active_throttle": true,
+      "paused_throttle": 0
+    },
+    "frozen": true,
+    "engine_check": {
+      "files": 4,
+      "identical_bytes": true,
+      "native_requests": 7,
+      "optimized_requests": 5,
+      "peak_workers": 2,
+      "flat_profile_folder": true,
+      "caption_files": 0
+    }
+  },
+  "executable": {
+    "path": "dist/minimal-dashboard/IG-Bulk-Downloader.exe",
+    "sha256": "AA362726990BDA6D2E6D30AEE7E1494B1E5EACEF49779D4C113B7255AC929869",
+    "bytes": 53900343
+  },
+  "design": "https://www.figma.com/design/18fEdEpQ1B6bpyOZCk8U9n/ig-download?node-id=6-594",
+  "download_settings_changed": false,
+  "live_download_tests": false
+}
