@@ -7,7 +7,7 @@ DEFAULT_ACCENT = "#cf495b"
 def palette(theme="Dark", accent=DEFAULT_ACCENT):
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
         accent = DEFAULT_ACCENT
-    colors = (dict(bg="#14222d", panel="#343947", inset="#1e2129", text="#eef0f6",
+    colors = (dict(bg="#0a1c22", panel="#343947", inset="#1e2129", text="#eef0f6",
                    muted="#a2a9ba", border="#343947", outline="#eef0f6", input="#699793",
                    selection="#699793", track="#d9d9d9") if theme == "Dark" else
               dict(bg="#f0f5f6", panel="#e0e8eb", inset="#ffffff", text="#202f3a",
@@ -27,7 +27,8 @@ def stylesheet(theme="Dark", accent=DEFAULT_ACCENT):
         QLabel#title {{ font-size: 28px; font-weight: 700; }}
         QLabel#subtitle, QLabel#muted {{ color: {muted}; }}
         QLabel#metric {{ font-size: 16px; font-weight: 600; padding: 14px 20px;
-                          background: {c['inset']}; border: 1px solid {border}; border-radius: 10px; }}
+                          background: {c['input']}; border: 1px solid {border}; border-radius: 10px; }}
+        QLabel#queueStatus {{ color: {c['accent']}; padding: 3px 6px 0; }}
         QGroupBox {{ background: {panel}; border: 1px solid {border}; border-radius: 10px;
                      margin-top: 15px; padding: 18px 12px 12px; font-weight: 600; }}
         QGroupBox::title {{ subcontrol-origin: margin; left: 14px; padding: 0 6px; }}

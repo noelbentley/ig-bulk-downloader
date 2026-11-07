@@ -151,6 +151,7 @@ class MainWindow(QMainWindow):
         self.apply_theme()
         self.refresh()
         self.load_history()
+        self.statusBar().messageChanged.connect(self.dashboard_status.setText)
         self.statusBar().showMessage(store.warning or "Ready • One Instagram profile at a time • All settings stay on this PC")
 
     def _dashboard(self):
@@ -224,6 +225,10 @@ class MainWindow(QMainWindow):
         queue_layout = QVBoxLayout(queue_panel)
         queue_layout.setContentsMargins(8, 8, 8, 8)
         queue_layout.setSpacing(15)
+        self.dashboard_status = QLabel()
+        self.dashboard_status.setObjectName("queueStatus")
+        self.dashboard_status.setAccessibleName("Application status")
+        queue_layout.addWidget(self.dashboard_status)
         self.queue_table = table(["Profile", "Status", "Downloaded", "Current activity / details", "Progress"])
         self.queue_table.setObjectName("downloadQueue")
         self.queue_table.horizontalHeaderItem(4).setToolTip("Live download activity; this bar shows speed, not completion percentage.")
@@ -590,6 +595,7 @@ class MainWindow(QMainWindow):
     def show_appearance_controls(self, index):
         self.theme.setVisible(index != 0)
         self.accent_button.setVisible(index != 0)
+        self.statusBar().setVisible(index != 0)
 
     def choose_accent(self):
         color = QColorDialog.getColor(QColor(self.store.settings["accent"]), self, "Choose accent colour")

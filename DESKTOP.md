@@ -18,6 +18,9 @@ The dashboard places profile entry, destination and totals in a left column,
 with the queue and icon controls on the right. The scrolling activity log is
 replaced by concise queue states and a per-profile throttle bar. The teal row
 fill marks the selected profile, including when focus moves to the controls.
+The latest front-page revision uses a darker `#0a1c22` background, teal totals
+cards and the coral application status message above the queue. Status updates
+continue to use the ordinary status bar on the other tabs.
 Button tooltips and accessible names describe all six icon actions. Pause becomes
 Resume while paused. Theme/accent controls remain available on the other tabs.
 
