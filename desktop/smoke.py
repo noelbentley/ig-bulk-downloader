@@ -116,11 +116,14 @@ def run_smoke(output):
                     # layout events after the summary grows to multiple lines.
                     app.processEvents()
                     assert window.export_report.y() >= window.last_performance.geometry().bottom()
-                    assert window.pacing_group.y() >= window.performance_group.geometry().bottom()
+                    assert window.download_settings_row.y() >= window.performance_group.geometry().bottom()
+                    window.conservative_card.choice.click()
+                    assert window.get_pacing().enabled and not window.balanced_card.choice.isChecked()
+                    window.balanced_card.choice.click()
+                    assert not window.get_pacing().enabled
                     if not window.grab().save(str(output / f"{theme.lower()}-diagnostic-summary.png")):
                         raise OSError("Could not save diagnostic summary preview")
                     window.last_performance.setText("No completed queue run yet.")
-                    window.last_performance.setFixedHeight(window.fontMetrics().lineSpacing() + 8)
                     window.optimized_enabled.setChecked(True)
                     window.optimized_workers.setValue(5)
                     app.processEvents()

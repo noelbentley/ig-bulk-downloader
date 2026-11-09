@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 
 DEFAULT_ACCENT = "#cf495b"
@@ -19,6 +20,7 @@ def palette(theme="Dark", accent=DEFAULT_ACCENT):
 def stylesheet(theme="Dark", accent=DEFAULT_ACCENT):
     c = palette(theme, accent)
     bg, panel, text, muted, border = (c[k] for k in ("bg", "panel", "text", "muted", "border"))
+    settings_assets = (Path(__file__).parent / "assets" / "settings").as_posix()
     return f"""
         QWidget {{ color: {text}; font-family: Inter, 'Segoe UI'; font-size: 13px; }}
         QMainWindow, QDialog {{ background: {bg}; }}
@@ -59,6 +61,27 @@ def stylesheet(theme="Dark", accent=DEFAULT_ACCENT):
         QTableWidget#downloadQueue::item:selected {{ background: transparent; }}
         QFrame#dashboardOutline {{ border: 1px solid {c['outline']}; border-radius: 8px; }}
         QFrame#dashboardCard {{ background: {panel}; border: 0; border-radius: 8px; }}
+        QFrame#performanceInfo {{ background: {c['inset']}; border: 0; border-radius: 6px; }}
+        QFrame#settingsCard {{ background: {panel}; border: 0; border-radius: 8px; }}
+        QLabel#settingsHeading {{ font-weight: 600; }}
+        QLabel#settingsValue {{ background: {c['input']}; border: 1px solid {border};
+            border-radius: 6px; padding-left: 9px; }}
+        QLabel#experimentalBehavior {{ font-size: 16px; }}
+        QFrame#experimentalDivider {{ background: {c['accent']}; border: 0; }}
+        QCheckBox#profileChoice {{ padding: 0; spacing: 0; }}
+        QCheckBox#profileChoice::indicator {{ width: 11px; height: 11px;
+            border: 1px solid {c['outline']}; background: {c['inset']}; }}
+        QCheckBox#profileChoice::indicator:checked {{ background: {c['accent']}; }}
+        QCheckBox#experimentalChoice::indicator {{ width: 14px; height: 14px;
+            border: 1px solid {c['outline']}; border-radius: 4px; background: {c['inset']}; }}
+        QCheckBox#experimentalChoice::indicator:checked {{ background: {c['accent']}; }}
+        QSpinBox#optimizedTransfers {{ padding-left: 17px; padding-right: 30px; }}
+        QSpinBox#optimizedTransfers::up-button {{ subcontrol-origin: border;
+            subcontrol-position: center right; right: 16px; width: 12px; height: 12px; border: 0; }}
+        QSpinBox#optimizedTransfers::down-button {{ subcontrol-origin: border;
+            subcontrol-position: center right; right: 3px; width: 12px; height: 12px; border: 0; }}
+        QSpinBox#optimizedTransfers::up-arrow {{ image: url("{settings_assets}/increase.svg"); width: 12px; height: 12px; }}
+        QSpinBox#optimizedTransfers::down-arrow {{ image: url("{settings_assets}/chevron.svg"); width: 12px; height: 12px; }}
         QProgressBar {{ border: 0; background: {panel}; border-radius: 4px; height: 16px; text-align: center; }}
         QProgressBar::chunk {{ background: {c['accent']}; border-radius: 3px; }}
         QProgressBar#profileProgress {{ min-height: 24px; max-height: 24px; }}

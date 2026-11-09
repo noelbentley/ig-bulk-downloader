@@ -41,10 +41,10 @@ def classify_error(error, authenticated=False):
     if isinstance(error, errors.TooManyRequestsException):
         return Failure("rate_limit", "Instagram rate limit reached. Downloads stopped; wait before retrying.")
     message = str(error).lower()
-    if isinstance(error, (errors.AbortDownloadException, errors.ConnectionException)):
+    if isinstance(error, (errors.AbortDownloadException, errors.ConnectionException, errors.LoginException)):
         if re.search(r"\b429\b", message):
             return Failure("rate_limit", "Instagram rate limit reached (HTTP 429). Downloads stopped; respect its cooldown before retrying.")
-        if any(word in message for word in ("checkpoint_required", "challenge_required", "feedback_required")):
+        if any(word in message for word in ("checkpoint_required", "challenge_required", "feedback_required", "checkpoint required")):
             return Failure("restricted", "Instagram requires a security check or has restricted requests. Complete checks in Instagram and respect its cooldown.")
         if re.search(r"\b(?:400|403)\b", message):
             return Failure("restricted", "Instagram rejected or restricted the request (HTTP 400/403). This does not establish that login is required; requests have stopped.")
@@ -61,7 +61,11 @@ def classify_error(error, authenticated=False):
     if isinstance(error, (errors.ConnectionException, requests.exceptions.RequestException)):
         return Failure("network", "Network failure while contacting Instagram. Check your connection and try later.")
     if isinstance(error, errors.LoginException):
-        return Failure("credentials", "Instagram could not complete login. Complete any security challenge in Instagram, then try again.")
+        if "does not exist" in message:
+            return Failure("credentials", "Instagram did not recognize this login username. Use your Instagram username, rather than an email address.")
+        if "json decode" in message or "unexpected response" in message:
+            return Failure("login_response", "Instagram returned an invalid or unexpected sign-in response. This does not confirm that your password is wrong.")
+        return Failure("login", "Instagram could not complete login. Complete any security challenge in Instagram, then try again.")
     if isinstance(error, OSError):
         return Failure("local", "Local file error. Check the download folder, free space and file permissions.")
     return Failure("unexpected", f"Unexpected {type(error).__name__}; the download was stopped. No request details were logged.")

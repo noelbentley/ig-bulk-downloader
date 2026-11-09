@@ -72,6 +72,9 @@ class LocalStore:
         if isinstance(saved, dict) and "performance" not in saved:
             custom = pacing  # Preserve old manual values while migrating the default to Balanced.
         self.settings["custom_pacing"] = asdict(custom)
+        if performance.profile == "Custom":
+            performance = PerformanceConfig("Conservative" if pacing.enabled else "Balanced")
+            self.warning = f"Custom pacing was replaced with the {performance.profile} preset."
         try:
             pipeline = PipelineConfig(**self.settings["pipeline"])
         except (TypeError, ValueError):
@@ -79,7 +82,7 @@ class LocalStore:
             self.warning = "Invalid optimized pipeline settings; the Instaloader baseline was restored."
         self.settings["pipeline"] = asdict(pipeline)
         self.settings["performance"] = asdict(performance)
-        self.settings["pacing"] = asdict(pacing if performance.profile == "Custom" else preset_pacing(performance.profile))
+        self.settings["pacing"] = asdict(preset_pacing(performance.profile))
         self.settings["options"]["metadata"] = False
         self.settings["options"]["captions"] = False
         self.db = sqlite3.connect(self.root / "history.sqlite3")

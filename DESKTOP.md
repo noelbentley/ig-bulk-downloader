@@ -43,6 +43,24 @@ download bytes and flat folders; they do not exercise live Instagram endpoints.
 
 ## Run
 
+### Settings cards build
+
+The current Settings screen matches the revised Figma cards. Select **Balanced**
+or **Conservative** using the mutually exclusive checkboxes. Balanced adds no
+extra pacing breaks; Conservative pauses 15–45 seconds after 3–8 saved files and
+rests 2–5 minutes after 40–60 saved files. The Custom pacing editor is removed.
+Old Custom settings migrate to Conservative when pacing was enabled and Balanced
+when disabled; unrelated settings and encrypted sessions are retained.
+
+The experimental public-feed pipeline remains optional with 1–5 simultaneous
+media transfers (default 3). Other content uses one transfer. Last Run displays
+real saved run statistics in its own card, with a coral diagnostic export button.
+Instagram restrictions and cooldowns still apply to both presets and pipelines.
+
+Build with `scripts\build.ps1 -OutputDirectory dist\settings-presets` and launch
+`dist\settings-presets\IG-Bulk-Downloader.exe` after closing the older app normally.
+Source and packaged smoke tests use `--smoke-test` with an isolated output directory.
+
 From PowerShell in `W:\ig-downloader` (Python 3.12 x64 used for this build):
 
 ```powershell
@@ -269,6 +287,27 @@ folders (`@username`), never beside source files. Do not force-add runtime files
   certified across every clean Windows 11 installation.
 
 ## Tests and build
+
+The Settings performance section displays fixed transfer limits and protection
+status in a compact information panel. The pacing profile remains an editable,
+compact selector; public-feed concurrency is configured in the experimental
+section below. This UI update is built separately at
+`dist\settings-info-panel\IG-Bulk-Downloader.exe`, including the account diagnostics.
+
+Failed account operations now show the failing step (`sign_in`, `two_factor`,
+`verify_session`, or `save_session`), exception type, detected HTTP status, and
+known security-check markers in Accounts. The latest failure is saved locally to
+`%LOCALAPPDATA%\IG Bulk Downloader\diagnostics\last-account.json`; its UTC
+timestamp identifies the attempt. The report uses allowlisted fields and never
+stores passwords, two-factor codes, cookies, raw server messages or URLs. Existing
+versions did not retain login errors, so this cannot recover earlier failures.
+An HTTP restriction, security checkpoint, or invalid response is distinguished
+from an explicit password rejection. Username verification ignores letter case.
+
+The diagnostic build is `dist\auth-diagnostics\IG-Bulk-Downloader.exe` and uses
+the existing local settings, queue, history and encrypted sessions. Close the old
+app normally before launching it. After a failed sign-in, read the message in
+Accounts or inspect `diagnostics\last-account.json`.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -q

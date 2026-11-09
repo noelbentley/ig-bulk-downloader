@@ -138,7 +138,8 @@ class EngineService:
                     loader.load_session(self.account, cookies)
                 except (KeyError, TypeError, ValueError) as error:
                     raise SessionExpired() from error
-                if loader.test_login() != self.account:
+                verified = loader.test_login()
+                if not isinstance(verified, str) or verified.lower() != self.account.lower():
                     raise SessionExpired()
         except Exception:
             loader.close()

@@ -376,34 +376,30 @@ def test_pacing_persistence_and_invalid_config_recovery(tmp_path):
     store.save_settings()
     store.close()
     reopened = LocalStore(tmp_path)
-    assert PacingConfig(**reopened.settings["pacing"]) == config
+    assert PacingConfig(**reopened.settings["pacing"]) == PacingConfig(enabled=False, long_rest_enabled=False)
+    assert reopened.settings["performance"]["profile"] == "Balanced"
     reopened.settings["pacing"]["pause_min"] = -1
     reopened.save_settings()
     reopened.close()
     repaired = LocalStore(tmp_path)
-    assert repaired.settings["pacing"] == asdict(PacingConfig())
+    assert repaired.settings["pacing"] == asdict(PacingConfig(enabled=False, long_rest_enabled=False))
     assert "pacing" in repaired.warning
     repaired.close()
 
 
-def test_gui_pacing_range_validation_toggles_and_persistence(app, tmp_path):
+def test_gui_presets_apply_fixed_pacing_and_remove_custom_editor(app, tmp_path):
     store = LocalStore(tmp_path)
     window = MainWindow(store)
     assert window.tabs.tabText(4) == "Settings"
     assert window.get_pacing() == PacingConfig(enabled=False, long_rest_enabled=False)
-    window.performance_profile.setCurrentText("Conservative")
+    window.conservative_card.choice.click()
     assert window.get_pacing() == PacingConfig()
-    window.pacing_inputs["batch_min"].setValue(10)
-    assert window.pacing_inputs["batch_max"].value() == 10
-    window.pacing_inputs["batch_max"].setValue(5)
-    assert window.pacing_inputs["batch_min"].value() == 5
-    window.long_rest_enabled.setChecked(False)
-    assert not window.pacing_inputs["long_interval_min"].isEnabled()
-    window.pacing_enabled.setChecked(False)
-    assert not window.pacing_inputs["batch_min"].isEnabled()
+    assert not hasattr(window, "pacing_inputs")
+    assert not hasattr(window, "pacing_group")
+    window.balanced_card.choice.click()
+    assert not window.get_pacing().enabled
     window.close()
-    assert store.settings["pacing"]["enabled"] is False
-    assert store.settings["pacing"]["batch_min"] == 5
+    assert store.settings["performance"]["profile"] == "Balanced"
     store.close()
 
 

@@ -4,8 +4,9 @@ from PySide6.QtCore import QThread, Signal
 
 import instaloader
 from desktop.models import parse_profile
-from desktop.services.engine import Cancelled, explain_error
+from desktop.services.engine import Cancelled
 from desktop.services.errors import SessionExpired, classify_error
+from desktop.services.account_diagnostics import account_failure, save_account_diagnostic
 
 
 class DownloadWorker(QThread):
@@ -77,6 +78,7 @@ class AccountWorker(QThread):
 
     def run(self):
         loader = None
+        stage = "initialization"
         try:
             loader = self.loader_factory(quiet=True, request_timeout=30, max_connection_attempts=1,
                                          fatal_status_codes=[401, 403, 429])
@@ -85,24 +87,35 @@ class AccountWorker(QThread):
                 raise instaloader.ConnectionException(str(message))
             loader.context.error = account_error
             if self.password is None:
+                stage = "load_session"
                 loader.load_session(self.username, self.sessions.load(self.username))
             else:
+                stage = "sign_in"
                 try:
                     loader.login(self.username, self.password)
                 except instaloader.TwoFactorAuthRequiredException:
+                    stage = "two_factor"
                     self.password = None
                     self.two_factor.emit()
                     if not self.ready.wait(180) or not self.code:
                         raise ValueError("Two-factor login cancelled or timed out.")
                     loader.two_factor_login(self.code)
             self.password = self.code = None
-            if loader.test_login() != self.username:
+            stage = "verify_session"
+            verified = loader.test_login()
+            if not isinstance(verified, str) or verified.lower() != self.username:
                 raise SessionExpired()
+            stage = "save_session"
             self.sessions.save(self.username, loader.save_session())
             self.success = True
             self.message = f"@{self.username}: session verified and saved locally"
         except Exception as error:
-            self.message = explain_error(error)
+            diagnostic = account_failure(error, stage)
+            self.message = diagnostic["message"]
+            try:
+                save_account_diagnostic(self.sessions, diagnostic)
+            except OSError:
+                self.message += " The local diagnostic report could not be written."
         finally:
             self.password = self.code = None
             if loader:

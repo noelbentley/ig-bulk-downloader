@@ -375,7 +375,8 @@ def test_pipeline_settings_persist_and_invalid_settings_restore_baseline(app, tm
     window = MainWindow(store)
     window.optimized_enabled.setChecked(True)
     window.optimized_workers.setValue(5)
-    assert window.media_workers.currentText().startswith("5")
+    assert window.optimized_workers.isEnabled() and window.optimized_workers.value() == 5
+    assert not window.get_pacing().enabled
     window.close()
     store.close()
     reopened = LocalStore(tmp_path)

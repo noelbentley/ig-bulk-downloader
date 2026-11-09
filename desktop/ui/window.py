@@ -5,7 +5,7 @@ from functools import wraps
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QFileDialog, QFormLayout,
+    QAbstractItemView, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QFileDialog, QFormLayout,
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLayout, QLineEdit,
     QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QTabWidget,
     QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
 import instaloader
 from desktop.models import DownloadOptions, Job, parse_profile
 from desktop.services.queue import QueueManager
-from desktop.services.pacing import PacingConfig
 from desktop.services.performance import PerformanceConfig, preset_pacing, summary_text
 from desktop.services.performance import diagnostic_report
 from desktop.services.pipeline import PipelineConfig
@@ -23,6 +22,7 @@ from desktop.storage.sessions import SessionStore
 from desktop.ui.theme import DEFAULT_ACCENT, palette, stylesheet
 from desktop.ui.dashboard import QueueDelegate, Throttle, action_icon, activity_text
 from desktop.ui.authentication import AuthenticationDialog
+from desktop.ui.settings import PresetCard, last_run_text
 from desktop.workers.tasks import AccountWorker
 
 
@@ -341,6 +341,7 @@ class MainWindow(QMainWindow):
         form.addRow(self.skip_auth_button)
         layout.addWidget(group)
         note = QLabel("Passwords are used in memory for login and are never saved. Session cookies are encrypted with Windows DPAPI for your Windows account.\n\n"
+                      "Failed sign-in details appear above and are saved in diagnostics/last-account.json with the failing step, error type and detected HTTP status. Passwords, cookies and raw server responses are excluded.\n\n"
                       "A saved session is loaded only after you approve its use for specific content or explicitly enable authenticated operation above. "
                       "Public Mode uses a separate context without saved cookies. Two-factor codes are supported. Complete checkpoints or security challenges in Instagram itself.\n\n"
                       "Logout deletes this app’s local session. It does not revoke other Instagram logins.\n\n"
@@ -370,135 +371,158 @@ class MainWindow(QMainWindow):
         page = QWidget()
         page.setObjectName("settingsContent")
         layout = QVBoxLayout(page)
-        layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
+        layout.setContentsMargins(9, 9, 9, 9)
+        layout.setSpacing(20)
         scroll = QScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         scroll.viewport().setObjectName("settingsViewport")
         scroll.setWidget(page)
-        self.performance_group = QGroupBox("Performance")
-        form = QFormLayout(self.performance_group)
-        form.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-        self.performance_profile = QComboBox()
-        self.performance_profile.addItems(["Balanced", "Conservative", "Custom"])
-        self.performance_profile.setCurrentText(self.store.settings["performance"]["profile"])
-        form.addRow("Performance profile", self.performance_profile)
-        self.media_workers = QComboBox()
-        self.media_workers.addItem("1 (supported)")
-        self.media_workers.setEnabled(False)
-        self.media_workers.setToolTip("Instaloader uses one transfer. Experimental public media workers are configured below.")
-        form.addRow("Maximum simultaneous transfers", self.media_workers)
-        self.protection_status = QLabel("Rate-limit protection: Enabled · Restriction cooldown: Automatic")
-        self.protection_status.setWordWrap(True)
-        form.addRow(self.protection_status)
-        self.live_performance = QLabel("0 active transfers · 0.0 files/min")
-        form.addRow(self.live_performance)
-        self.last_performance = QLabel(summary_text(self.store.settings.get("last_performance")))
-        self.last_performance.setWordWrap(True)
-        self.last_performance.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.last_performance.setFixedHeight((self.last_performance.text().count("\n") + 1) * self.fontMetrics().lineSpacing() + 8)
-        form.addRow("Last run", self.last_performance)
-        self.export_report = button("Export diagnostic report…", self.export_diagnostic_report)
-        form.addRow(self.export_report)
-        self.review_button = button("I reviewed restrictions — continue after cooldown", self.manager.review_restrictions)
-        self.review_button.setVisible(self.manager.safety.review)
-        form.addRow(self.review_button)
+
+        self.performance_profile = self.store.settings["performance"]["profile"]
+        # Old application versions could save arbitrary Custom pacing. The new UI
+        # always selects one of the two documented presets.
+        if self.performance_profile == "Custom":
+            self.performance_profile = "Conservative" if self.store.settings["pacing"]["enabled"] else "Balanced"
+        self.performance_group = QWidget()
+        self.performance_group.setMaximumWidth(1100)
+        presets = QHBoxLayout(self.performance_group)
+        presets.setContentsMargins(0, 0, 0, 0)
+        presets.setSpacing(20)
+        self.balanced_card = PresetCard("Balanced", "No extra pacing breaks; normal request waits still apply.")
+        self.conservative_card = PresetCard("Conservative", "Batch: 15–45s / 3–8 files · Rest: 2–5 min / 40–60 files")
+        presets.addWidget(self.balanced_card, 1)
+        presets.addWidget(self.conservative_card, 1)
+        self.profile_choices = {"Balanced": self.balanced_card.choice,
+                                "Conservative": self.conservative_card.choice}
+        self.profile_buttons = QButtonGroup(self)
+        self.profile_buttons.setExclusive(True)
+        for profile, choice in self.profile_choices.items():
+            self.profile_buttons.addButton(choice)
+            choice.toggled.connect(lambda checked, profile=profile: self.select_performance_profile(profile) if checked else None)
+        self.profile_choices[self.performance_profile].setChecked(True)
+        self.protection_labels = [self.balanced_card.protection, self.conservative_card.protection]
         layout.addWidget(self.performance_group)
-        self.optimized_group = QGroupBox("Optimized Public Downloads — Experimental")
-        optimized_form = QFormLayout(self.optimized_group)
+
+        self.download_settings_row = QWidget()
+        self.download_settings_row.setMaximumWidth(1100)
+        downloads = QHBoxLayout(self.download_settings_row)
+        downloads.setContentsMargins(0, 0, 0, 0)
+        downloads.setSpacing(10)
+        self.optimized_group = QFrame()
+        self.optimized_group.setObjectName("settingsCard")
+        self.optimized_group.setFixedHeight(297)
+        optimized = QVBoxLayout(self.optimized_group)
+        optimized.setContentsMargins(12, 12, 12, 12)
+        optimized.setSpacing(24)
+        title = QLabel("Optimized Public Downloads — Experimental")
+        title.setObjectName("settingsHeading")
+        title.setContentsMargins(6, 0, 0, 0)
+        optimized.addWidget(title)
+        columns = QHBoxLayout()
+        columns.setSpacing(24)
+        controls = QVBoxLayout()
+        controls.setSpacing(24)
         pipeline = PipelineConfig(**self.store.settings["pipeline"])
         self.optimized_enabled = QCheckBox("Use optimized public-feed pipeline")
+        self.optimized_enabled.setObjectName("experimentalChoice")
         self.optimized_enabled.setChecked(pipeline.enabled)
-        optimized_form.addRow(self.optimized_enabled)
+        controls.addWidget(self.optimized_enabled)
+        transfer_row = QHBoxLayout()
+        transfer_row.setContentsMargins(5, 0, 0, 0)
+        transfer_row.setSpacing(6)
+        transfer_label = QLabel("Simultaneous media transfers")
+        transfer_label.setFixedWidth(186)
+        transfer_row.addWidget(transfer_label)
         self.optimized_workers = QSpinBox()
+        self.optimized_workers.setObjectName("optimizedTransfers")
+        self.optimized_workers.setFixedSize(65, 40)
         self.optimized_workers.setRange(1, 5)
         self.optimized_workers.setValue(pipeline.workers)
         self.optimized_workers.setAccessibleName("Optimized public media workers")
-        optimized_form.addRow("Simultaneous media transfers", self.optimized_workers)
-        optimized_note = QLabel("Public feed photos/videos use the experimental pipeline. "
-            "Instagram discovery stays sequential. Other content and authenticated downloads use Instaloader. "
-            "Existing rate rules and restrictions apply to both pipelines. Changes apply to the next queue run.")
-        optimized_note.setWordWrap(True)
-        optimized_form.addRow(optimized_note)
-        layout.addWidget(self.optimized_group)
+        transfer_row.addWidget(self.optimized_workers)
+        transfer_row.addStretch()
+        controls.addLayout(transfer_row)
+        controls.addStretch()
+        columns.addLayout(controls, 300)
+        behavior = QWidget()
+        behavior_layout = QHBoxLayout(behavior)
+        behavior_layout.setContentsMargins(0, 0, 0, 0)
+        behavior_layout.setSpacing(10)
+        self.experimental_divider = QFrame()
+        self.experimental_divider.setObjectName("experimentalDivider")
+        self.experimental_divider.setFixedSize(2, 178)
+        behavior_layout.addWidget(self.experimental_divider, 0, Qt.AlignmentFlag.AlignTop)
+        self.optimized_note = QLabel(
+            '<p style="margin:0; line-height:150%">'
+            "Public feed photos and videos only.<br>"
+            "1–5 transfers; default 3.<br>"
+            "Other content and signed-in downloads use one transfer.<br>"
+            "Discovery stays sequential.<br>"
+            "Rate limits and cooldowns still apply.<br>"
+            "Changes apply next run.</p>")
+        self.optimized_note.setObjectName("experimentalBehavior")
+        self.optimized_note.setWordWrap(True)
+        self.optimized_note.setAlignment(Qt.AlignmentFlag.AlignTop)
+        behavior_layout.addWidget(self.optimized_note)
+        columns.addWidget(behavior, 324)
+        optimized.addLayout(columns)
+        optimized.addStretch()
+        downloads.addWidget(self.optimized_group, 672)
+
+        self.last_run_card = QFrame()
+        self.last_run_card.setObjectName("settingsCard")
+        self.last_run_card.setFixedHeight(297)
+        last = QVBoxLayout(self.last_run_card)
+        last.setContentsMargins(13, 18, 13, 34)
+        last.setSpacing(13)
+        last.addWidget(QLabel("Last Run:"))
+        self.last_performance = QLabel(last_run_text(self.store.settings.get("last_performance")))
+        self.last_performance.setObjectName("lastRunStatistics")
+        self.last_performance.setToolTip(summary_text(self.store.settings.get("last_performance")))
+        self.last_performance.setWordWrap(True)
+        self.last_performance.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.last_performance.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.last_performance.setFixedHeight(160)
+        last.addWidget(self.last_performance)
+        self.export_report = button("Export Diagnostic Report", self.export_diagnostic_report)
+        self.export_report.setObjectName("coral")
+        self.export_report.setFixedHeight(43)
+        self.export_report.setFixedWidth(294)
+        last.addWidget(self.export_report, 0, Qt.AlignmentFlag.AlignHCenter)
+        downloads.addWidget(self.last_run_card, 418)
+        layout.addWidget(self.download_settings_row)
+
+        note = QLabel("Balanced adds no extra pacing breaks. Conservative pauses 15–45 seconds every 3–8 saved files and rests 2–5 minutes every 40–60 saved files.\n"
+                      "Both run one profile at a time. Experimental transfers are configured separately. Rate limits and cooldowns always apply. Changes apply to the next queue run.")
+        note.setWordWrap(True)
+        note.setAlignment(Qt.AlignmentFlag.AlignTop)
+        note.setMinimumHeight(80)
+        layout.addWidget(note)
+        self.review_button = button("I reviewed restrictions — continue after cooldown", self.manager.review_restrictions)
+        self.review_button.setVisible(self.manager.safety.review)
+        layout.addWidget(self.review_button)
+        layout.addStretch()
         self.optimized_enabled.toggled.connect(self.pipeline_toggled)
         self.optimized_workers.valueChanged.connect(self.pipeline_toggled)
         self.pipeline_toggled()
-        self.pacing_group = QGroupBox("Randomized Download Pacing")
-        group_layout = QVBoxLayout(self.pacing_group)
-        config = PacingConfig(**self.store.settings["pacing"])
-        self.pacing_enabled = QCheckBox("Enable randomized pacing")
-        self.pacing_enabled.setChecked(config.enabled)
-        group_layout.addWidget(self.pacing_enabled)
-        grid = QGridLayout()
-        grid.addWidget(QLabel("Minimum"), 0, 1)
-        grid.addWidget(QLabel("Maximum"), 0, 2)
-        self.pacing_inputs = {}
-        pairs = [("batch_min", "batch_max", "Batch size", " files", 100000),
-                 ("pause_min", "pause_max", "Batch pause", " seconds", 86400),
-                 ("long_interval_min", "long_interval_max", "Long-rest interval", " files", 100000),
-                 ("long_pause_min", "long_pause_max", "Long-rest duration", " seconds", 86400)]
-        for row, (low, high, label, suffix, maximum) in enumerate(pairs, 1):
-            grid.addWidget(QLabel(label), row, 0)
-            for col, name in enumerate((low, high), 1):
-                spin = QSpinBox()
-                spin.setRange(1, maximum)
-                spin.setSuffix(suffix)
-                spin.setValue(getattr(config, name))
-                spin.setAccessibleName(label + (" minimum" if col == 1 else " maximum"))
-                self.pacing_inputs[name] = spin
-                grid.addWidget(spin, row, col)
-        group_layout.addLayout(grid)
-        self.long_rest_enabled = QCheckBox("Enable longer periodic rests")
-        self.long_rest_enabled.setChecked(config.long_rest_enabled)
-        group_layout.addWidget(self.long_rest_enabled)
-        for low, high, *_ in pairs:
-            self.pacing_inputs[low].valueChanged.connect(
-                lambda value, low=low, high=high: self.pacing_range_changed(low, high, True))
-            self.pacing_inputs[high].valueChanged.connect(
-                lambda value, low=low, high=high: self.pacing_range_changed(low, high, False))
-        self.pacing_enabled.toggled.connect(self.pacing_toggled)
-        self.long_rest_enabled.toggled.connect(self.pacing_toggled)
-        self.pacing_toggled()
-        self.performance_profile.currentTextChanged.connect(self.select_performance_profile)
-        layout.addWidget(self.pacing_group)
-        note = QLabel("Only successfully saved JPG/JPEG and MP4 files count, including individual carousel files. "
-                      "Skipped files, failed transfers, captions and metadata do not count.\n\n"
-                      "Balanced removes extra pacing waits. Conservative uses randomized breaks. Edit values to use Custom. "
-                      "Manual pause freezes pacing countdowns. Changes apply to the next queue run. "
-                      "One Instagram profile runs at a time. Instaloader uses one media worker; the experimental public-feed pipeline uses its configured limit. "
-                      "Instagram restrictions always take priority.")
-        note.setWordWrap(True)
-        layout.addWidget(note)
-        layout.addStretch()
         self.tabs.addTab(scroll, "Settings")
 
     def select_performance_profile(self, profile):
-        custom = PacingConfig(**self.store.settings["custom_pacing"])
-        config = preset_pacing(profile, custom)
-        for widget, value in ((self.pacing_enabled, config.enabled), (self.long_rest_enabled, config.long_rest_enabled)):
-            widget.blockSignals(True)
-            widget.setChecked(value)
-            widget.blockSignals(False)
-        for key, spin in self.pacing_inputs.items():
-            spin.blockSignals(True)
-            spin.setValue(getattr(config, key))
-            spin.blockSignals(False)
-        self.pacing_toggled()
-
-    def use_custom_performance(self):
-        self.performance_profile.blockSignals(True)
-        self.performance_profile.setCurrentText("Custom")
-        self.performance_profile.blockSignals(False)
+        if profile not in self.profile_choices:
+            raise ValueError("Choose Balanced or Conservative.")
+        self.performance_profile = profile
+        if not self.profile_choices[profile].isChecked():
+            self.profile_choices[profile].setChecked(True)
+        self.save_preferences()
 
     def pipeline_toggled(self, *_):
-        enabled = self.optimized_enabled.isChecked()
-        self.optimized_workers.setEnabled(enabled)
-        self.media_workers.setItemText(0, f"{self.optimized_workers.value()} (optimized public feed)" if enabled else "1 (supported)")
+        self.optimized_workers.setEnabled(self.optimized_enabled.isChecked())
         self.save_preferences()
+
 
     @timed_gui
     def update_performance(self, data):
-        self.live_performance.setText(f"{data['active_transfers']} active transfers · {data['files_per_minute']:.1f} files/min")
         job = self.manager.current
         working = bool(job and job.status == "Downloading" and not self.manager.paused)
         self.throttle.observe(data, working)
@@ -517,8 +541,8 @@ class MainWindow(QMainWindow):
             self.queue_table.viewport().update(self.queue_table.visualRect(index))
 
     def finish_performance(self, data):
-        self.last_performance.setText(summary_text(data))
-        self.last_performance.setFixedHeight((self.last_performance.text().count("\n") + 1) * self.fontMetrics().lineSpacing() + 8)
+        self.last_performance.setText(last_run_text(data))
+        self.last_performance.setToolTip(summary_text(data))
         self.update_performance(data)
 
     def export_diagnostic_report(self):
@@ -537,28 +561,7 @@ class MainWindow(QMainWindow):
                 self.show_error(error)
 
     def get_pacing(self):
-        return PacingConfig(enabled=self.pacing_enabled.isChecked(),
-                            long_rest_enabled=self.long_rest_enabled.isChecked(),
-                            **{key: spin.value() for key, spin in self.pacing_inputs.items()})
-
-    def pacing_range_changed(self, low, high, minimum_changed):
-        self.use_custom_performance()
-        minimum, maximum = self.pacing_inputs[low], self.pacing_inputs[high]
-        if minimum.value() > maximum.value():
-            target, value = (maximum, minimum.value()) if minimum_changed else (minimum, maximum.value())
-            target.blockSignals(True)
-            target.setValue(value)
-            target.blockSignals(False)
-        self.save_preferences()
-
-    def pacing_toggled(self, *_):
-        if self.sender() in (self.pacing_enabled, self.long_rest_enabled):
-            self.use_custom_performance()
-        enabled = self.pacing_enabled.isChecked()
-        self.long_rest_enabled.setEnabled(enabled)
-        for name, spin in self.pacing_inputs.items():
-            spin.setEnabled(enabled and (not name.startswith("long_") or self.long_rest_enabled.isChecked()))
-        self.save_preferences()
+        return preset_pacing(self.performance_profile)
 
     def show_error(self, error):
         QMessageBox.warning(self, "IG Bulk Downloader", str(error))
@@ -573,15 +576,13 @@ class MainWindow(QMainWindow):
         return DownloadOptions(**{key: check.isChecked() for key, check in self.options.items()})
 
     def save_preferences(self, *_):
-        if self._initializing or not hasattr(self, "account") or not hasattr(self, "pacing_inputs"):
+        if self._initializing or not hasattr(self, "account") or not hasattr(self, "optimized_workers"):
             return
         self.store.settings.update(destination=self.destination.text().strip(), theme=self.theme.currentText(),
                                    options=asdict(self.get_options()), account=self.account.currentData() or "",
                                    pacing=asdict(self.get_pacing()),
                                    pipeline=asdict(PipelineConfig(self.optimized_enabled.isChecked(), self.optimized_workers.value())),
-                                   performance=asdict(PerformanceConfig(self.performance_profile.currentText())))
-        if self.performance_profile.currentText() == "Custom":
-            self.store.settings["custom_pacing"] = asdict(self.get_pacing())
+                                   performance=asdict(PerformanceConfig(self.performance_profile)))
         self.store.save_settings()
 
     def apply_theme(self, *_):
@@ -706,9 +707,8 @@ class MainWindow(QMainWindow):
         elif not self.manager.current:
             self.throttle_timer.stop()
             self.throttle.reset()
-        self.pacing_group.setEnabled(not busy)
         self.optimized_group.setEnabled(not busy)
-        self.performance_profile.setEnabled(not busy)
+        self.performance_group.setEnabled(not busy)
         self.review_button.setEnabled(not busy)
         self.update_safety_status()
 
@@ -728,9 +728,11 @@ class MainWindow(QMainWindow):
     def update_safety_status(self):
         self.review_button.setVisible(self.manager.safety.review)
         remaining = self.manager.safety.remaining()
-        self.protection_status.setText("Manual restriction review required" if self.manager.safety.review else
+        protection = ("Manual restriction review required" if self.manager.safety.review else
             f"Rate-limit protection: Enabled · Cooldown {remaining:.0f}s remaining" if remaining > 0 else
             "Rate-limit protection: Enabled · Restriction cooldown: Automatic")
+        for label in self.protection_labels:
+            label.setText(protection)
         if self.manager.worker is not None and self.manager.statistics:
             self.update_performance(self.manager.statistics.snapshot())
         if self.manager.worker is not None or remaining > 0 or self.manager.safety.review:

@@ -30,29 +30,29 @@ def test_unsupported_concurrency_is_rejected(workers):
         PerformanceConfig(media_workers=workers)
 
 
-def test_profiles_defaults_migration_and_custom_persistence(app, tmp_path):
+def test_profiles_defaults_migration_and_exclusive_persistence(app, tmp_path):
     old = {"pacing": asdict(preset_pacing("Conservative")), "account": "never_automatically_loaded"}
     (tmp_path / "settings.json").write_text(json.dumps(old), encoding="utf-8")
     store = LocalStore(tmp_path)
     assert store.settings["performance"]["profile"] == "Balanced"
-    assert not store.settings["pacing"]["enabled"] and not store.settings["pacing"]["long_rest_enabled"]
     assert store.settings["custom_pacing"] == old["pacing"]
     window = MainWindow(store)
-    assert window.performance_profile.currentText() == "Balanced"
-    assert window.media_workers.count() == 1 and not window.media_workers.isEnabled()
-    window.performance_profile.setCurrentText("Conservative")
+    assert set(window.profile_choices) == {"Balanced", "Conservative"}
+    assert window.balanced_card.choice.isChecked()
+    window.conservative_card.choice.click()
+    assert not window.balanced_card.choice.isChecked()
+    assert window.conservative_card.choice.isChecked()
     assert window.get_pacing() == preset_pacing("Conservative")
-    window.pacing_inputs["pause_min"].setValue(22)
-    assert window.performance_profile.currentText() == "Custom"
-    window.performance_profile.setCurrentText("Balanced")
-    assert not window.get_pacing().enabled
-    window.performance_profile.setCurrentText("Custom")
-    assert window.get_pacing().pause_min == 22 and window.get_pacing().enabled
+    window.conservative_card.choice.click()
+    assert window.conservative_card.choice.isChecked()  # One preset must remain selected.
+    window.balanced_card.choice.click()
+    assert window.get_pacing() == preset_pacing("Balanced")
+    window.conservative_card.choice.click()
     window.close()
     store.close()
     reopened = LocalStore(tmp_path)
-    assert reopened.settings["performance"]["profile"] == "Custom"
-    assert reopened.settings["pacing"]["pause_min"] == 22
+    assert reopened.settings["performance"]["profile"] == "Conservative"
+    assert reopened.settings["pacing"] == asdict(preset_pacing("Conservative"))
     reopened.close()
 
 
